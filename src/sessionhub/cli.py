@@ -969,6 +969,64 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_forget(args: argparse.Namespace) -> int:
+    """Remove sessions and everything derived from them (digest, search index, episodes, tags, links)."""
+    cfg = _load_or_die()
+    conn = _open_archive(cfg)
+    ids: list[str] = []
+    for p in args.ids:
+        rows = [r["id"] for r in conn.execute("SELECT id FROM sessions WHERE id LIKE ?", (f"{p}%",))]
+        if len(rows) > 1:
+            print(f"'{p}' matches {len(rows)} sessions; give more of the id.")
+            return 1
+        ids += rows
+    if args.project_path:
+        ids += [r["id"] for r in conn.execute(
+            "SELECT id FROM sessions WHERE project_path = ? OR project_path LIKE ?",
+            (args.project_path.rstrip("/"), args.project_path.rstrip("/") + "/%"))]
+    ids = sorted(set(ids))
+    if not ids:
+        print("nothing to forget.")
+        return 0
+    for sid in ids:
+        r = conn.execute("SELECT project_path, started_at FROM sessions WHERE id=?", (sid,)).fetchone()
+        print(f"  {_short_id(sid)}  {(r['started_at'] or '')[:16]}  {r['project_path']}")
+    if not args.yes:
+        print(f"{len(ids)} session(s) would be forgotten. Add --yes to do it.")
+        return 0
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+
+    def cols(t: str) -> set[str]:
+        try:
+            return {c[1] for c in conn.execute(f"PRAGMA table_info({t})")}
+        except Exception:
+            return set()
+
+    with conn:
+        for sid in ids:
+            eids = [r[0] for r in conn.execute("SELECT id FROM episodes WHERE session_id=?", (sid,))] \
+                if "episodes" in tables else []
+            for eid in eids:
+                conn.execute("DELETE FROM episode_entities WHERE episode_id=?", (eid,))
+                if "episodes_fts" in tables:
+                    conn.execute("DELETE FROM episodes_fts WHERE rowid=?", (eid,))
+            if bodyindex.MAP_TABLE in tables:
+                row = conn.execute(f"SELECT rid FROM {bodyindex.MAP_TABLE} WHERE session_id=?", (sid,)).fetchone()
+                if row and bodyindex.FTS_TABLE in tables:
+                    conn.execute(f"DELETE FROM {bodyindex.FTS_TABLE} WHERE rowid=?", (row[0],))
+            if "sessions_fts" in tables:
+                conn.execute("DELETE FROM sessions_fts WHERE id=?", (sid,))
+            if "session_links" in tables:
+                conn.execute("DELETE FROM session_links WHERE from_id=? OR to_id=?", (sid, sid))
+            for t in tables:
+                if t != "sessions" and "session_id" in cols(t) and not t.endswith(("_fts", "_data", "_idx", "_config", "_docsize")):
+                    conn.execute(f"DELETE FROM {t} WHERE session_id=?", (sid,))
+            conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
+    print(f"✓ forgot {len(ids)} session(s). Their files are untouched; put a .sessionhub-ignore in a Claude "
+          "project folder to stop it being collected again.")
+    return 0
+
+
 def cmd_tag(args: argparse.Namespace) -> int:
     cfg = _load_or_die()
     conn = _open_archive(cfg)
@@ -1250,6 +1308,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_tag)
 
     # checking on it
+    s = sub.add_parser("forget", help="remove sessions (and their digest, index, episodes) from the archive")
+    s.add_argument("ids", nargs="*", help="session id or prefix")
+    s.add_argument("--project-path", help="every session whose working directory is this path or below it")
+    s.add_argument("--yes", action="store_true", help="actually delete (otherwise only lists)")
+    s.set_defaults(func=cmd_forget)
+
     s = sub.add_parser("status", help="health check")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)

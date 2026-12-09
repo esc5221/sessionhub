@@ -17,6 +17,9 @@ def _truncate(text: str | None, max_len: int = 120) -> str | None:
     return text[: max_len - 3] + "..." if len(text) > max_len else text
 
 
+IGNORE_MARKER = ".sessionhub-ignore"
+
+
 class ClaudeAdapter:
     source = "claude"
 
@@ -25,6 +28,9 @@ class ClaudeAdapter:
             return
         for project_dir in sorted(base.iterdir()):
             if not project_dir.is_dir():
+                continue
+            # a project folder holding this marker is never collected (e.g. a private assistant's conversation)
+            if (project_dir / IGNORE_MARKER).exists():
                 continue
             for f in sorted(project_dir.glob("*.jsonl")):
                 # Skip subagent invocation logs — they carry the parent's
