@@ -219,6 +219,8 @@ stats status          totals · last refresh and errors
 doctor                which machine each label is; flags a machine collected twice
 run                   refresh now (reads local, pulls remote digests over ssh)
 compact               build digests from a legacy raw mirror, then free it
+forget <id>…          remove sessions and what was built from them (dry run without --yes;
+                      --project-path <dir> for every session under a folder)
 add-host <alias>      pull another machine's sessions INTO this archive
                       (refuses a machine that is already collected; --force overrides)
 remote set <host>     send this machine's queries OUT to an archive elsewhere
@@ -233,6 +235,10 @@ Setup installs a timer (launchd or systemd) that refreshes every 15 minutes.
 `sessionhub run` refreshes now; `sessionhub status` shows the last refresh and
 anything that failed to parse. A session in progress isn't fully on disk yet,
 so the most recent minutes of work may be missing.
+
+To keep a Claude Code project out of the archive, put an empty
+`.sessionhub-ignore` file in its folder under `~/.claude/projects/`. Sessions
+already collected stay until `sessionhub forget` removes them.
 
 Everything lives in `~/.config/sessionhub/config.toml` and
 `~/.local/share/sessionhub/`. `$SESSIONHUB_CONFIG_DIR`, `$SESSIONHUB_DATA_DIR`
