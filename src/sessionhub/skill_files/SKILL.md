@@ -38,6 +38,7 @@ sessionhub stats                    totals by source / machine / project
 sessionhub status                   hub health: last sync, last ingest, errors
 sessionhub doctor                   which physical machine each label is; flags duplicates
 sessionhub tag <id-prefix> <tag>    tag a session for later recall
+sessionhub forget <id-prefix>       remove a session from the archive (lists only; --yes deletes — ask first)
 ```
 
 ### How `search` ranks
@@ -129,7 +130,7 @@ hub by accident.
 ## Do not reconfigure the hub from an agent session
 
 `add-host`, `rm-host`, `remote set/unset`, `service`, `init`, `sync`, `ingest`,
-`run`, `enrich` and `uninstall` change configuration, schedulers or archive contents on
+`run`, `enrich`, `forget` and `uninstall` change configuration, schedulers or archive contents on
 the machine they run on. If something cannot be found, **report what you
 searched and stop** — do not add hosts, edit `config.toml`, or touch ssh keys to
 "fix" it. An empty result almost never means a machine is not collected (see

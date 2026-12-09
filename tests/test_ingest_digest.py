@@ -146,3 +146,42 @@ def test_compact_builds_digests_from_a_mirror(tmp_path):
     d = conn.execute("SELECT bytes FROM digests WHERE session_id='fff'").fetchone()
     assert "tune max_connections" in digest.decompress(d["bytes"])
     conn.close()
+
+
+# --- private projects: a marker keeps a folder out; forget removes what is already in ---
+
+def test_ignore_marker_keeps_a_project_out(tmp_path):
+    claude = tmp_path / "claude"
+    claude_session(claude, "pub", project="acme")
+    claude_session(claude, "priv", project="assistant")
+    (claude / "-home-dev-assistant" / ".sessionhub-ignore").write_text("")
+    cfg = cfg_for(tmp_path, claude)
+    ingest.ingest_all(cfg, full=True)
+    conn = connect(cfg.db_path)
+    assert [r[0] for r in conn.execute("SELECT id FROM sessions")] == ["pub"]
+    conn.close()
+    assert [p for p in ingest.export_stream(cfg, since=0.0, mode="conversation") if json.loads(p).get("id") == "priv"] == []
+
+
+def test_forget_removes_session_and_derived_rows(tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from sessionhub import cli
+    claude = tmp_path / "claude"
+    claude_session(claude, "keep1", project="acme", msg="keep me")
+    claude_session(claude, "gone1", project="assistant", msg="secret dinner plan")
+    cfg = cfg_for(tmp_path, claude)
+    ingest.ingest_all(cfg, full=True)
+    monkeypatch.setattr(cli, "_load_or_die", lambda: cfg)
+    ns = argparse.Namespace(ids=[], project_path="/home/dev/assistant", yes=False)
+    assert cli.cmd_forget(ns) == 0                       # dry run lists only
+    conn = connect(cfg.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 2
+    conn.close()
+    ns.yes = True
+    assert cli.cmd_forget(ns) == 0
+    conn = connect(cfg.db_path)
+    assert [r[0] for r in conn.execute("SELECT id FROM sessions")] == ["keep1"]
+    assert conn.execute("SELECT COUNT(*) FROM digests WHERE session_id='gone1'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM sessions_fts WHERE id='gone1'").fetchone()[0] == 0
+    conn.close()
